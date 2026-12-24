@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini GPT in Java</title>
+<style>
+  :root { color-scheme: light dark; --bg: #f6f5f2; --panel: #fff; --ink: #1d2126; --soft: #5d6570; --line: #d9d6cf; --accent: #a8431f; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #16181b; --panel: #1f2226; --ink: #eceae5; --soft: #a2a9b3; --line: #363b42; --accent: #f0956f; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.55 system-ui, sans-serif; }
+  main { max-width: 720px; margin: 0 auto; padding: 40px 20px; }
+  h1 { font-size: 28px; margin: 0 0 6px; }
+  p { margin: 0 0 24px; color: var(--soft); }
+  label { display: block; font-size: 14px; font-weight: 600; margin-bottom: 6px; }
+  textarea, input { width: 100%; font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; }
+  textarea { min-height: 80px; resize: vertical; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin: 16px 0; }
+  button { font: inherit; font-weight: 600; min-height: 44px; padding: 0 20px; border: 1px solid var(--accent); border-radius: 6px; background: var(--accent); color: var(--bg); cursor: pointer; }
+  button.plain { background: transparent; color: var(--accent); }
+  button:disabled { opacity: .45; cursor: default; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  pre { margin: 24px 0 8px; padding: 16px; min-height: 200px; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; font: 15px/1.6 ui-monospace, monospace; }
+  #status { font-size: 14px; min-height: 22px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Mini GPT in Java</h1>
+  <p>Type an opening line and the model continues it in the style of Shakespeare, one character at a time.</p>
+  <form id="form">
+    <label for="prompt">Opening</label>
+    <textarea id="prompt" maxlength="2000" required>ROMEO:</textarea>
+    <div class="row">
+      <div><label for="tokens">Characters</label><input id="tokens" type="number" min="1" max="1000" value="400" required></div>
+      <div><label for="temperature">Temperature</label><input id="temperature" type="number" min="0" max="2" step="0.1" value="0.8" required></div>
+    </div>
+    <button id="go">Generate</button>
+    <button id="stop" class="plain" type="button" disabled>Stop</button>
+  </form>
+  <pre id="output" aria-label="Generated text"></pre>
+  <p id="status" role="status"></p>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+let controller;
+
+$('stop').onclick = () => controller?.abort();
+$('form').onsubmit = async event => {
+  event.preventDefault();
+  controller = new AbortController();
+  $('go').disabled = true;
+  $('stop').disabled = false;
+  $('status').textContent = 'Generating…';
+  const prompt = $('prompt').value;
+  $('output').textContent = prompt;
+  try {
+    const response = await fetch('/api/v1/generate/stream', {
+      method: 'POST',
+      signal: controller.signal,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ prompt, maxTokens: Number($('tokens').value), temperature: Number($('temperature').value) })
+    });
+    if (!response.ok) throw new Error((await response.json()).error);
+    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    let buffer = '', finished = false;
+    for (let part; !(part = await reader.read()).done;) {
+      buffer += part.value;
+      const events = buffer.split('\n\n');
+      buffer = events.pop();
+      for (const text of events) {
+        const [name, data] = text.split('\n');
+        if (name === 'event: token') $('output').append(JSON.parse(data.slice(6)).text);
+        if (name === 'event: done') finished = true;
+      }
+    }
+    $('status').textContent = finished ? 'Done' : 'The connection ended early';
+  } catch (error) {
+    $('status').textContent = error.name === 'AbortError' ? 'Stopped' : error.message;
+  } finally {
+    $('go').disabled = false;
+    $('stop').disabled = true;
+  }
+};
+</script>
+</body>
+</html>

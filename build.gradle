@@ -1,0 +1,37 @@
+plugins {
+    id 'application'
+}
+
+group = 'io.minigpt'
+version = '1.0.0'
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_21
+    targetCompatibility = JavaVersion.VERSION_21
+}
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    // Tests only. The application itself has no third-party dependencies.
+    testImplementation 'junit:junit:4.13.2'
+}
+
+application {
+    mainClass = 'io.minigpt.Main'
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.compilerArgs += ['-Xlint:all', '-Werror']
+}
+
+jar {
+    manifest { attributes 'Main-Class': 'io.minigpt.Main' }
+}
+
+test {
+    testLogging { events 'passed', 'failed', 'skipped' }
+}
